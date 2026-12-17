@@ -221,3 +221,11 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# RL-Projekt
+results/
+job.*.out
+job.*.err
+*.pth
+*.pkl
+*.sif
