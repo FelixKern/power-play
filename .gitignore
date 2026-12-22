@@ -229,3 +229,5 @@ job.*.err
 *.pth
 *.pkl
 *.sif
+runs/
+*.pt

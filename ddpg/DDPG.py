@@ -15,6 +15,9 @@ torch.set_num_threads(1)
 
 class UnsupportedSpace(Exception):
     """Exception raised when the Sensor or Action space are not compatible
+
+    Attributes:
+        message -- explanation of the error
     """
     def __init__(self, message="Unsupported Space"):
         self.message = message
@@ -23,12 +26,8 @@ class UnsupportedSpace(Exception):
 class QFunction(Feedforward):
     def __init__(self, observation_dim, action_dim, hidden_sizes=[100,100],
                  learning_rate = 0.0002):
-        # TODO: Setup network with right input and output size (using super().__init__)
-        super().__init__(input_size=observation_dim + action_dim,
-                    hidden_sizes=hidden_sizes,
-                    output_size=1)
-
-        # END
+        super().__init__(input_size=observation_dim + action_dim, hidden_sizes=hidden_sizes,
+                         output_size=1)
         self.optimizer=torch.optim.Adam(self.parameters(),
                                         lr=learning_rate,
                                         eps=0.000001)
@@ -49,10 +48,8 @@ class QFunction(Feedforward):
         return loss.item()
 
     def Q_value(self, observations, actions):
-        # TODO: implement the forward pass.
-        return self.forward(torch.hstack([observations, actions]))
+        return self.forward(torch.hstack([observations,actions]))
 
-# Ornstein Uhlbeck noise, Nothing to be done here
 class OUNoise():
     def __init__(self, shape, theta: float = 0.15, dt: float = 1e-2):
         self._shape = shape
@@ -100,9 +97,7 @@ class DDPGAgent(object):
             "hidden_sizes_actor": [128,128],
             "hidden_sizes_critic": [128,128,64],
             "update_target_every": 100,
-            "use_target_net": True, 
-            "soft_update": False, # if True, use soft update of target networks
-            "tau": 0.005, # soft update parameter
+            "use_target_net": True
         }
         self._config.update(userconfig)
         self._eps = self._config['eps']
@@ -122,20 +117,12 @@ class DDPGAgent(object):
                                   hidden_sizes= self._config["hidden_sizes_critic"],
                                   learning_rate = 0)
 
-        # high, low = torch.from_numpy(self._action_space.high), torch.from_numpy(self._action_space.low)
-        # # TODO:
-        # # The activation function of the policy should limit the output the action space
-        # # and makes sure the derivative goes to zero at the boundaries
-        # # Use Tanh, which is between -1 and 1 and scale it to [low, high]
-        # # Hint: use torch.nn.Tanh()(x)
-        # def output_activation(x):  # replace this by your implementation (e.g. a lambda function)
-        #     raise NotImplementedError("TODO: implement the output activation of the policy")
-
-        high = torch.from_numpy(self._action_space.high.astype(np.float32))
-        low = torch.from_numpy(self._action_space.low.astype(np.float32))
-
-        def output_activation(x):
-            return low + (high - low) * (torch.nn.Tanh()(x) + 1.0) / 2.0
+        high, low = torch.from_numpy(self._action_space.high), torch.from_numpy(self._action_space.low)
+        # The activation function of the policy limits the output to the action space
+        # and makes sure the derivative goes to zero at the boundaries:
+        # Tanh is between -1 and 1, we scale it to [low, high].
+        # Like this, the policy, the replay buffer and the Q-function all use the same action scale.
+        output_activation = lambda x: low + (torch.nn.Tanh()(x) + 1.0) / 2.0 * (high - low)
 
         self.policy = Feedforward(input_size=self._obs_dim,
                                   hidden_sizes= self._config["hidden_sizes_actor"],
@@ -159,22 +146,13 @@ class DDPGAgent(object):
         self.Q_target.load_state_dict(self.Q.state_dict())
         self.policy_target.load_state_dict(self.policy.state_dict())
 
-    def _soft_update_nets(self):
-        tau = self._config["tau"]
-        with torch.no_grad():
-            for target, source in ((self.Q_target, self.Q), (self.policy_target, self.policy)):
-                for p_tgt, p in zip(target.parameters(), source.parameters()):
-                    p_tgt.mul_(1.0 - tau).add_(tau * p)
-
     def act(self, observation, eps=None):
-        # TODO: implement this: use self.action_noise() (which provides normal noise with standard variance)
-        # If eps is None, use self._eps. The noise should be scaled by eps and relative to the size of
-        # the action space, i.e. by eps * (high - low) / 2. Clip the resulting action to the action space.
         if eps is None:
             eps = self._eps
-        high, low = self._action_space.high, self._action_space.low
-        action = self.policy.predict(observation) \
-                 + eps * self.action_noise() * (high - low) / 2.0
+        #
+        low, high = self._action_space.low, self._action_space.high
+        # policy output is already in [low, high]. The noise is scaled relative to the size of the action space
+        action = self.policy.predict(observation) + eps * self.action_noise() * (high - low) / 2.0
         return np.clip(action, low, high)
 
     def store_transition(self, transition):
@@ -195,9 +173,10 @@ class DDPGAgent(object):
         to_torch = lambda x: torch.from_numpy(x.astype(np.float32))
         losses = []
         self.train_iter+=1
-        if self._config["use_target_net"] and not self._config["soft_update"] and self.train_iter % self._config["update_target_every"] == 0:
+        if self._config["use_target_net"] and self.train_iter % self._config["update_target_every"] == 0:
             self._copy_nets()
         for i in range(iter_fit):
+
             # sample from the replay buffer
             data=self.buffer.sample(batch=self._config['batch_size'])
             s = to_torch(np.stack(data[:,0])) # s_t
@@ -205,33 +184,27 @@ class DDPGAgent(object):
             rew = to_torch(np.stack(data[:,2])[:,None]) # rew  (batchsize,1)
             s_prime = to_torch(np.stack(data[:,3])) # s_t+1
             done = to_torch(np.stack(data[:,4])[:,None]) # done signal  (batchsize,1)
-            # TODO: Implement the rest of the algorithm
 
-            # assign q_loss_value and actor_loss to we stored in the statistics
-
-            # use target networks if activated
-            Q_tgt = self.Q_target if self._config["use_target_net"] else self.Q
-            policy_tgt = self.policy_target if self._config["use_target_net"] else self.policy
-
-            # critic update: TD-Target y = r + gamma * (1 - done) * Q'(s', mu'(s'))
+            # target (no gradient through the target: semi-gradient TD)
             with torch.no_grad():
-                q_prime = Q_tgt.Q_value(s_prime, policy_tgt.forward(s_prime))
-                gamma = self._config["discount"]
-                td_target = rew + gamma * (1.0 - done) * q_prime
+                if self._config["use_target_net"]:
+                    q_prime = self.Q_target.Q_value(s_prime, self.policy_target.forward(s_prime))
+                else:
+                    q_prime = self.Q.Q_value(s_prime, self.policy.forward(s_prime))
+                gamma=self._config['discount']
+                td_target = rew + gamma * (1.0-done) * q_prime
 
-            q_loss_value = self.Q.fit(s, a, td_target)
+            # optimize the Q objective
+            fit_loss = self.Q.fit(s, a, td_target)
 
-            # actor update: Q(s, mu(s)) maximieren, also -Q minimieren
+            # optimize actor objective
             self.optimizer.zero_grad()
             q = self.Q.Q_value(s, self.policy.forward(s))
             actor_loss = -torch.mean(q)
             actor_loss.backward()
             self.optimizer.step()
 
-            if self._config["use_target_net"] and self._config["soft_update"]:
-                self._soft_update_nets()
-
-            losses.append((q_loss_value , actor_loss.item()))
+            losses.append((fit_loss, actor_loss.item()))
 
         return losses
 
