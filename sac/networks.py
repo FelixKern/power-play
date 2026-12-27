@@ -42,6 +42,7 @@ class QEnsemble(nn.Module):
 
     def forward(self, obs: torch.Tensor, act: torch.Tensor) -> torch.Tensor:
         x = torch.cat([obs, act], dim=-1)
+        # cols are the outputs of the n networks, shape (B, n)
         return torch.cat([net(x) for net in self.nets], dim=-1)
 
 
@@ -54,9 +55,11 @@ class QuantileEnsemble(nn.Module):
     def __init__(self, obs_dim: int, act_dim: int, hidden: list[int],
                  n_nets: int = 5, n_quantiles: int = 25):
         super().__init__()
+        # each network outputs n_quantiles values, so the last layer has n_quantiles outputs.
         self.nets = nn.ModuleList(mlp(obs_dim + act_dim, hidden, n_quantiles)
                                   for _ in range(n_nets))
 
     def forward(self, obs: torch.Tensor, act: torch.Tensor) -> torch.Tensor:
         x = torch.cat([obs, act], dim=-1)
+        # cols are the outputs of the n networks, shape (B, n_nets, n_quantiles)
         return torch.stack([net(x) for net in self.nets], dim=1)
