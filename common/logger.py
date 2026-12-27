@@ -18,6 +18,10 @@ class Logger:
     def __init__(self, env_name: str, experiment: str, seed: int, config: dict,
                  root: str = "runs"):
         self.dir = os.path.join(root, env_name, experiment, f"seed{seed}")
+        if os.path.exists(os.path.join(self.dir, "eval.csv")):
+            raise FileExistsError(
+                f"{self.dir} already contains a run. "
+                f"Delete it (rm -rf {self.dir}) or use another --experiment.")
         self.checkpoint_dir = os.path.join(self.dir, "checkpoints")
         os.makedirs(self.checkpoint_dir, exist_ok=True)
         self._t0 = time.time()
