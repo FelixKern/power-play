@@ -1,0 +1,90 @@
+import argparse
+import dataclasses
+import random
+
+import numpy as np
+import torch
+
+from common.envs import make_env
+from common.logger import Logger
+from common.replay_buffer import ReplayBuffer
+from common.trainer import train_off_policy
+from sac.sac import SACAgent, SACConfig
+from sac.tqc import TQCAgent, TQCConfig
+
+ALGOS = {"sac": (SACAgent, SACConfig), "tqc": (TQCAgent, TQCConfig)}
+
+
+def parse_args():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--algo", choices=ALGOS, default="sac")
+    p.add_argument("--env", default="Pendulum-v1")
+    p.add_argument("--seed", type=int, default=0)
+    p.add_argument("--experiment", default=None, help="run name, default: the algo name")
+    p.add_argument("--device", default="cpu")
+    p.add_argument("--threads", type=int, default=1, help="torch CPU threads")
+    # training loop
+    p.add_argument("--total-steps", type=int, default=100_000)
+    p.add_argument("--start-steps", type=int, default=5_000, help="random actions at the start")
+    p.add_argument("--batch-size", type=int, default=256)
+    p.add_argument("--buffer-size", type=int, default=1_000_000)
+    p.add_argument("--updates-per-step", type=int, default=1, help="update-to-data ratio")
+    p.add_argument("--eval-every", type=int, default=5_000)
+    p.add_argument("--eval-episodes", type=int, default=10)
+    p.add_argument("--checkpoint-every", type=int, default=50_000)
+    # algorithm (None = default from SACConfig / TQCConfig)
+    p.add_argument("--gamma", type=float)
+    p.add_argument("--tau", type=float)
+    p.add_argument("--lr", type=float, help="sets lr_actor, lr_critic and lr_alpha")
+    p.add_argument("--hidden", type=int, nargs="+", help="e.g. --hidden 256 256 (actor and critic)")
+    p.add_argument("--init-alpha", type=float)
+    p.add_argument("--n-critics", type=int)
+    p.add_argument("--n-quantiles", type=int, help="TQC only")
+    p.add_argument("--drop-per-net", type=int, help="TQC only")
+    return p.parse_args()
+
+
+def build_config(args, config_cls):
+    overrides = {"gamma": args.gamma, "tau": args.tau, "init_alpha": args.init_alpha,
+                 "n_critics": args.n_critics, "n_quantiles": args.n_quantiles,
+                 "drop_per_net": args.drop_per_net}
+    if args.lr is not None:
+        overrides.update(lr_actor=args.lr, lr_critic=args.lr, lr_alpha=args.lr)
+    if args.hidden is not None:
+        overrides.update(hidden_actor=args.hidden, hidden_critic=args.hidden)
+    known = {f.name for f in dataclasses.fields(config_cls)}
+    for k, v in overrides.items():
+        if v is not None and k not in known:
+            raise SystemExit(f"--{k.replace('_', '-')} is not a parameter of {config_cls.__name__}")
+    return config_cls(**{k: v for k, v in overrides.items() if v is not None})
+
+
+def main():
+    args = parse_args()
+    torch.set_num_threads(args.threads)
+    random.seed(args.seed)
+    np.random.seed(args.seed)
+    torch.manual_seed(args.seed)
+
+    env, eval_env = make_env(args.env), make_env(args.env)
+    obs_dim = env.observation_space.shape[0]
+    act_dim = env.action_space.shape[0]
+
+    agent_cls, config_cls = ALGOS[args.algo]
+    cfg = build_config(args, config_cls)
+    agent = agent_cls(obs_dim, act_dim, cfg, device=args.device)
+    buffer = ReplayBuffer(obs_dim, act_dim, args.buffer_size, device=args.device, seed=args.seed)
+
+    logger = Logger(args.env, args.experiment or args.algo, args.seed,
+                    config={"args": vars(args), "agent": dataclasses.asdict(cfg)})
+    print(f"{args.algo} on {args.env}, seed {args.seed} -> {logger.dir}\n{cfg}", flush=True)
+
+    train_off_policy(agent, env, eval_env, buffer, logger,
+                     total_steps=args.total_steps, start_steps=args.start_steps,
+                     batch_size=args.batch_size, updates_per_step=args.updates_per_step,
+                     eval_every=args.eval_every, eval_episodes=args.eval_episodes,
+                     checkpoint_every=args.checkpoint_every, seed=args.seed)
+
+
+if __name__ == "__main__":
+    main()
