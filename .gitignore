@@ -231,3 +231,6 @@ job.*.err
 *.sif
 runs/
 *.pt
+
+
+*.png

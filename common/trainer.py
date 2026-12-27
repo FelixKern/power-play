@@ -61,7 +61,7 @@ def train_off_policy(agent: Agent, env: gym.Env, eval_env: gym.Env, buffer: Repl
             res = evaluate(agent, eval_env, n_episodes=eval_episodes, seed=10_000 + seed)
             logger.log_eval(step=step, **res)
             print(f"step {step:>8d} | episode {episode:>5d} | "
-                  f"eval return {res['return_mean']:9.2f} ± {res['return_std']:.2f}", flush=True)
+                  f"eval return {res['return_mean']:9.2f} +/- {res['return_std']:.2f}", flush=True)
 
         if step % checkpoint_every == 0:
             agent.save(logger.checkpoint_path(f"step{step}"))
