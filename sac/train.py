@@ -11,6 +11,7 @@ from common.replay_buffer import ReplayBuffer
 from common.trainer import train_off_policy
 from sac.sac import SACAgent, SACConfig
 from sac.tqc import TQCAgent, TQCConfig
+from sac.q_bias import q_bias
 
 ALGOS = {"sac": (SACAgent, SACConfig), "tqc": (TQCAgent, TQCConfig)}
 
@@ -42,6 +43,11 @@ def parse_args():
     p.add_argument("--n-critics", type=int)
     p.add_argument("--n-quantiles", type=int, help="TQC only")
     p.add_argument("--drop-per-net", type=int, help="TQC only")
+    # Q-bias measurement (REDQ)
+    p.add_argument("--q-bias-states", type=int, default=1000, help="state-action pairs per measurement, 0 = off")
+    p.add_argument("--q-bias-cutoff", type=int, default=350, help="use only the first steps of each episode")
+    p.add_argument("--q-bias-max-steps", type=int, default=None,
+                   help="time limit of the measurement env, 1000 as in REDQ (default: env's, Pendulum 200)")
     return p.parse_args()
 
 
@@ -70,6 +76,19 @@ def main():
     torch.manual_seed(args.seed)
 
     env, eval_env = make_env(args.env), make_env(args.env)
+
+    # Q-bias measurement at every evaluation
+    extra_eval = None
+    if args.q_bias_states > 0:
+        bias_env = make_env(args.env, max_episode_steps=args.q_bias_max_steps)
+        limit = bias_env.spec.max_episode_steps
+        if limit is not None and limit < 1000:
+            raise SystemExit(f"{args.env} episodes end after {limit} steps. The Q-bias measurement "
+                             "(REDQ setting) needs 1000-step episodes, of which the first 350 are used. "
+                             "Use --q-bias-max-steps 1000 (or --q-bias-states 0 to switch it off).")
+        extra_eval = lambda ag: q_bias(ag, bias_env, n_states=args.q_bias_states,
+                                       cutoff=args.q_bias_cutoff, seed=20_000 + args.seed)
+
     obs_dim = env.observation_space.shape[0]
     act_dim = env.action_space.shape[0]
 
@@ -86,7 +105,7 @@ def main():
                      total_steps=args.total_steps, start_steps=args.start_steps,
                      batch_size=args.batch_size, updates_per_step=args.updates_per_step,
                      eval_every=args.eval_every, eval_episodes=args.eval_episodes,
-                     checkpoint_every=args.checkpoint_every, seed=args.seed)
+                     checkpoint_every=args.checkpoint_every, seed=args.seed, extra_eval=extra_eval)
 
 
 if __name__ == "__main__":

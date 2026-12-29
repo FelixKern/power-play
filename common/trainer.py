@@ -1,4 +1,5 @@
 from collections import defaultdict
+from typing import Callable
 
 import gymnasium as gym
 import numpy as np
@@ -13,7 +14,7 @@ def train_off_policy(agent: Agent, env: gym.Env, eval_env: gym.Env, buffer: Repl
                      logger: Logger, *, total_steps: int, start_steps: int, batch_size: int,
                      updates_per_step: int = 1, eval_every: int = 5_000,
                      eval_episodes: int = 10, checkpoint_every: int = 50_000,
-                     seed: int = 0) -> None:
+                     seed: int = 0, extra_eval: Callable[[Agent], dict] | None = None) -> None:
     """Generic loop for any off-policy agent, counted in env steps.
 
     - the first `start_steps` steps use uniform random actions (fills the buffer, exploration)
@@ -59,9 +60,12 @@ def train_off_policy(agent: Agent, env: gym.Env, eval_env: gym.Env, buffer: Repl
 
         if step % eval_every == 0:
             res = evaluate(agent, eval_env, n_episodes=eval_episodes, seed=10_000 + seed)
+            if extra_eval is not None:
+                res.update(extra_eval(agent))
             logger.log_eval(step=step, **res)
             print(f"step {step:>8d} | episode {episode:>5d} | "
-                  f"eval return {res['return_mean']:9.2f} +/- {res['return_std']:.2f}", flush=True)
+                  f"eval return {res['return_mean']:9.2f} +/- {res['return_std']:.2f}"
+                  + (f" | Q bias {res['q_bias']:8.2f}" if "q_bias" in res else ""), flush=True)
 
         if step % checkpoint_every == 0:
             agent.save(logger.checkpoint_path(f"step{step}"))
