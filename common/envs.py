@@ -1,5 +1,5 @@
 import gymnasium as gym
-
+import numpy as np
 
 def make_env(name: str, render_mode: str | None = None) -> gym.Env:
     if name == "LunarLander-v3":

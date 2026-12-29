@@ -35,8 +35,9 @@ def parse_args():
     # algorithm (None = default from SACConfig / TQCConfig)
     p.add_argument("--gamma", type=float)
     p.add_argument("--tau", type=float)
-    p.add_argument("--lr", type=float, help="sets lr_actor, lr_critic and lr_alpha")
-    p.add_argument("--hidden", type=int, nargs="+", help="e.g. --hidden 256 256 (actor and critic)")
+    p.add_argument("--lr", type=float, help="sets lr_actor, lr_critic and lr_alpha")    
+    p.add_argument("--hidden-actor", type=int, nargs="+", help="e.g. --hidden-actor 256 256")
+    p.add_argument("--hidden-critic", type=int, nargs="+", help="e.g. --hidden-critic 512 512 512")
     p.add_argument("--init-alpha", type=float)
     p.add_argument("--n-critics", type=int)
     p.add_argument("--n-quantiles", type=int, help="TQC only")
@@ -50,8 +51,10 @@ def build_config(args, config_cls):
                  "drop_per_net": args.drop_per_net}
     if args.lr is not None:
         overrides.update(lr_actor=args.lr, lr_critic=args.lr, lr_alpha=args.lr)
-    if args.hidden is not None:
-        overrides.update(hidden_actor=args.hidden, hidden_critic=args.hidden)
+    if args.hidden_actor is not None:
+        overrides["hidden_actor"] = args.hidden_actor
+    if args.hidden_critic is not None:
+        overrides["hidden_critic"] = args.hidden_critic
     known = {f.name for f in dataclasses.fields(config_cls)}
     for k, v in overrides.items():
         if v is not None and k not in known:

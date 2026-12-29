@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, field 
 
 import torch
 import torch.nn.functional as F
@@ -10,6 +10,7 @@ from sac.sac import SACAgent, SACConfig
 
 @dataclass
 class TQCConfig(SACConfig):
+    hidden_critic: list[int] = field(default_factory=lambda: [512, 512, 512]) 
     n_critics: int = 5          # N: number of critics
     n_quantiles: int = 25       # M: number of quantiles predicted by each critic
     drop_per_net: int = 2       # d: drop the d*N largest atoms of the pooled N*M target atoms (keep k*N, k = M - d)
