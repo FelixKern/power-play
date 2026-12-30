@@ -78,8 +78,12 @@ def main():
     env, eval_env = make_env(args.env), make_env(args.env)
 
     # Q-bias measurement at every evaluation
+
     extra_eval = None
-    if args.q_bias_states > 0:
+    if args.q_bias_states > 0 and args.env.startswith("Hockey"):
+        # games end by goals or after 250 steps, the REDQ setting (1000 step episodes) does not fit
+        print("Q-bias measurement is switched off for Hockey", flush=True)
+    elif args.q_bias_states > 0:
         bias_env = make_env(args.env, max_episode_steps=args.q_bias_max_steps)
         limit = bias_env.spec.max_episode_steps
         if limit is not None and limit < 1000:

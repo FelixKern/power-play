@@ -64,8 +64,10 @@ def train_off_policy(agent: Agent, env: gym.Env, eval_env: gym.Env, buffer: Repl
                 res.update(extra_eval(agent))
             logger.log_eval(step=step, **res)
             print(f"step {step:>8d} | episode {episode:>5d} | "
-                  f"eval return {res['return_mean']:9.2f} +/- {res['return_std']:.2f}"
-                  + (f" | Q bias {res['q_bias']:8.2f}" if "q_bias" in res else ""), flush=True)
+                  f"eval return {res['return_mean']:9.2f} +/- {res['return_std']:.2f}"  
+                  + (f" | Q bias {res['q_bias']:8.2f}" if "q_bias" in res else "")
+                  + (f" | win {res['win_rate']:.2f} draw {res['draw_rate']:.2f} loss {res['loss_rate']:.2f}"
+                     if "win_rate" in res else ""), flush=True)
 
         if step % checkpoint_every == 0:
             agent.save(logger.checkpoint_path(f"step{step}"))
