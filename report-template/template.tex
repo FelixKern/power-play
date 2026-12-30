@@ -9,6 +9,7 @@
 \usepackage{amsfonts}       % blackboard math symbols
 \usepackage{amsmath}       % blackboard math symbols
 \usepackage{amssymb}
+\usepackage{enumitem}
 
 \usepackage{lipsum}
 
@@ -28,7 +29,7 @@
 
 \setlength{\parindent}{0pt}
 
-\team{Your-great-team: Anna Musterfrau, Max Mustermann}
+\team{Power Play: Felix Kern, Johannes Ritzenhoff}
 \title{RL-Course 2026/27: Final Project Report}
 \author{\theteam}
 
@@ -36,11 +37,48 @@
 \maketitle
 
 \section{Introduction}\label{sec:intro}
-\lipsum
 
-\section{Method}\label{sec:Method}
-\cite{wang2016:DDQN}.
-\lipsum
+The final project of the Reinforcement Learning course at the University of Tübingen (winter term 2026/27) is to implement and train agents for \texttt{hockey-env}~\cite{hockeyenv} that reliably win against opponents with a wide range of strategies. In this two-player air hockey game, the value of a state depends strongly on the behavior of the opponent, which is unknown to the agent and hard to predict. This increases the aleatoric uncertainty of the task, i.e.\ the variability of outcomes that can be reduced neither by a better model nor by more data, and makes it the central challenge in building robust agents. To address this challenge, we decided to implement the following two algorithms:
+\begin{itemize}   
+    \item \textbf{Felix Kern}: Soft Actor-Critic (SAC)~\cite{HaarnojaAbbeelLevine2018:SAC,haarnoja2019soft}, extended with Truncated Quantile Critics (TQC)~\cite{kuznetsov2020tqc}
+    \item \textbf{Johannes Ritzenhoff}: TODO.
+\end{itemize}
+
+
+We chose SAC with TQC for three reasons:
+\begin{itemize}[noitemsep, topsep=2pt]
+    \item \textbf{\emph{Distributional critic:}} TQC predicts the full return distribution instead of its mean, so it can capture the spread of outcomes across opponents.
+    \item \textbf{\emph{Overestimation control:}} Truncating the largest quantiles (Section~\ref{sec:tqc}) reduces the overestimation bias.
+    \item \textbf{\emph{Off-policy learning:}} Since SAC learns from a replay buffer, it can train on games against several opponents at once and on demonstration games between the scripted opponents.
+\end{itemize}
+
+\subsection{The Hockey Game}
+\label{subsec:env}
+
+\texttt{hockey-env} is a two-dimensional physics simulation of a hockey game. Each of the two players controls a stick and tries to shoot the puck into the opponent's goal. When a player catches the puck, it can keep it for up to 15 time steps and decide when to shoot. From the agent's perspective, the task is a continuous control problem. The observation $s\in\mathbb{R}^{18}$ contains the position, angle, and linear and angular velocity of both players, the position and velocity of the puck, and the remaining time each player may keep the puck. The action $a\in[-1,1]^4$ consists of the force in $x$- and $y$-direction, a torque that rotates the stick, and a shoot command that is triggered when $a_4>0.5$. Since the playing field is point-symmetric, the environment provides a mirrored observation for the second player, so the same agent can play on either side. A game ends when a goal is scored or after 250 time steps, in which case it is a draw. The agent receives a sparse reward of $+10$ for a win, $-10$ for a loss and $0$ for a draw, plus a small dense penalty (\texttt{reward\_closeness\_to\_puck}) for staying far from the puck while it moves towards its own goal. The environment includes two scripted opponents, a weak and a strong one, as well as two training modes in which the agent only practices shooting or defending. In the final tournament, however, the agent plays against unknown agents of other teams, so it has to learn a strategy that generalizes beyond the opponents seen during training.
+
+Our code is available at (repository link). To separate the contributions of each team member, we provide a list of them below:
+\begin{itemize}[noitemsep, topsep=2pt]
+    \item \textbf{Felix Kern}: TODO
+    \item \textbf{Johannes Ritzenhoff}: TODO
+\end{itemize}
+
+
+
+\input{tqc.tex}
+\input{johannes.tex}
+
+
+
+\section{Final Discussion}
+\label{sec:discussion}
+
+\subsection{Experimental evaluation and Discussion}
+
+\subsection{Conclusion}
+
+
+
 
 \bibliographystyle{abbrv}
 \bibliography{main}

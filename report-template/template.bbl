@@ -1,0 +1,9 @@
+\begin{thebibliography}{1}
+
+\bibitem{hockeyenv}
+{Martius Lab}.
+\newblock hockey-env: A two-player hockey environment for reinforcement learning.
+\newblock \url{https://github.com/martius-lab/hockey-env}.
+\newblock GitHub repository.
+
+\end{thebibliography}
