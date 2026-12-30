@@ -63,7 +63,8 @@ def final_table(data: dict[str, list[pd.DataFrame]], metrics: list[str],
                 row.append("-")
                 continue
             final = np.array([r[m].to_numpy()[-last:].mean() for r in runs])
-            row.append(f"{final.mean():.1f} ± {float(ci95(final)):.1f}")
+            fmt = ".2f" if m.endswith("_rate") else ".1f"    
+            row.append(f"{final.mean():{fmt}} ± {float(ci95(final)):{fmt}}")
         minutes = np.array([r["time"].iloc[-1] / r["step"].iloc[-1] * 1e5 / 60 for r in runs])
         row.append(f"{minutes.mean():.0f}")
         rows.append(row)
