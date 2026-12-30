@@ -67,7 +67,9 @@ def train_off_policy(agent: Agent, env: gym.Env, eval_env: gym.Env, buffer: Repl
                   f"eval return {res['return_mean']:9.2f} +/- {res['return_std']:.2f}"  
                   + (f" | Q bias {res['q_bias']:8.2f}" if "q_bias" in res else "")
                   + (f" | win {res['win_rate']:.2f} draw {res['draw_rate']:.2f} loss {res['loss_rate']:.2f}"
-                     if "win_rate" in res else ""), flush=True)
+                     if "win_rate" in res else "")
+                  + (f" | win vs weak {res['win_rate_weak']:.2f} vs strong {res['win_rate_strong']:.2f}"
+                     if "win_rate_weak" in res else ""), flush=True)
 
         if step % checkpoint_every == 0:
             agent.save(logger.checkpoint_path(f"step{step}"))

@@ -5,9 +5,11 @@ import random
 import numpy as np
 import torch
 
-from common.envs import make_env
+from common.envs import HOCKEY_ENVS, make_env
+from evaluate.evaluate import evaluate
 from common.logger import Logger
 from common.replay_buffer import ReplayBuffer
+from common.hockey_prefill import prefill_buffer
 from common.trainer import train_off_policy
 from sac.sac import SACAgent, SACConfig
 from sac.tqc import TQCAgent, TQCConfig
@@ -47,7 +49,13 @@ def parse_args():
     p.add_argument("--q-bias-states", type=int, default=1000, help="state-action pairs per measurement, 0 = off")
     p.add_argument("--q-bias-cutoff", type=int, default=350, help="use only the first steps of each episode")
     p.add_argument("--q-bias-max-steps", type=int, default=None,
-                   help="time limit of the measurement env, 1000 as in REDQ (default: env's, Pendulum 200)")
+                   help="time limit of the measurement env, 1000 as in REDQ (default: env's, Pendulum 200)")    
+    # Hockey: fill the replay buffer with basic opponent games before training (off policy)
+    p.add_argument("--prefill-steps", type=int, default=0, help="env steps of demonstrations, 0 = off")
+    p.add_argument("--prefill-players", nargs=2, default=["strong", "weak"],
+                   help="left and right player of the demonstration games")
+    p.add_argument("--prefill-one-side", action="store_true",
+                   help="store only the left players transitions (default: both, mirrored)")
     return p.parse_args()
 
 
@@ -77,13 +85,19 @@ def main():
 
     env, eval_env = make_env(args.env), make_env(args.env)
 
-    # Q-bias measurement at every evaluation
-
     extra_eval = None
-    if args.q_bias_states > 0 and args.env.startswith("Hockey"):
-        # games end by goals or after 250 steps, the REDQ setting (1000 step episodes) does not fit
-        print("Q-bias measurement is switched off for Hockey", flush=True)
+    if args.env in HOCKEY_ENVS:
+        if HOCKEY_ENVS[args.env][0] == "NORMAL":
+            vs_envs = {o: make_env(f"Hockey-{o}") for o in ("weak", "strong")}
+
+            def extra_eval(ag):
+                res = {}
+                for o, e in vs_envs.items():
+                    r = evaluate(ag, e, n_episodes=args.eval_episodes, seed=30_000 + args.seed)
+                    res.update({f"{k}_{o}": v for k, v in r.items() if k.endswith("_rate")})
+                return res
     elif args.q_bias_states > 0:
+        # Q-bias measurement as in REDQ (Pendulum etc.)
         bias_env = make_env(args.env, max_episode_steps=args.q_bias_max_steps)
         limit = bias_env.spec.max_episode_steps
         if limit is not None and limit < 1000:
@@ -100,6 +114,13 @@ def main():
     cfg = build_config(args, config_cls)
     agent = agent_cls(obs_dim, act_dim, cfg, device=args.device)
     buffer = ReplayBuffer(obs_dim, act_dim, args.buffer_size, device=args.device, seed=args.seed)
+
+    if args.prefill_steps > 0:
+        if args.env not in HOCKEY_ENVS:
+            raise SystemExit("--prefill-steps is only implemented for Hockey")
+        stats = prefill_buffer(buffer, env, args.prefill_steps, players=tuple(args.prefill_players),
+                               both_sides=not args.prefill_one_side)
+        print(f"prefilled replay buffer: {stats}", flush=True)
 
     logger = Logger(args.env, args.experiment or args.algo, args.seed,
                     config={"args": vars(args), "agent": dataclasses.asdict(cfg)})

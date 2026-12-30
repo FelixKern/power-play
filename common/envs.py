@@ -8,6 +8,7 @@ HOCKEY_ENVS = {
     "Hockey-strong": ("NORMAL", "strong"),             # full game vs. strong basic opponent
     "Hockey-shooting": ("TRAIN_SHOOTING", "static"),   # training camp: score against a static opponent
     "Hockey-defense": ("TRAIN_DEFENSE", "static"),     # training camp: block incoming shots
+    "Hockey-mixed": ("NORMAL", ["weak", "strong"]),    # full game, opponent drawn at every reset
 }
 
 
