@@ -18,6 +18,12 @@ def ci95(x: np.ndarray, axis: int = 0) -> np.ndarray:
         return np.zeros(np.delete(x.shape, axis))
     return stats.t.ppf(0.975, df=n - 1) * stats.sem(x, axis=axis)
 
+def band(vals: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    if len(vals) >= 3:
+        half = ci95(vals)
+        return vals.mean(0) - half, vals.mean(0) + half
+    return vals.min(0), vals.max(0)
+
 
 def load_runs(run_root: str, env: str, experiment: str) -> list[pd.DataFrame]:
     files = sorted(glob.glob(os.path.join(run_root, env, experiment, "seed*", "eval.csv")))
@@ -33,15 +39,20 @@ def stack(runs: list[pd.DataFrame], metric: str, from_step: int = 0) -> tuple[np
 
 
 def plot_curves(ax, data: dict[str, list[pd.DataFrame]], metric: str, labels: dict[str, str],
-                seed_lines: bool = True, from_step: int = 0) -> None:
+                seed_lines: bool = True, from_step: int = 0, smooth: int = 1) -> None:
     for i, (exp, runs) in enumerate(data.items()):
         if metric not in runs[0]:
             continue
         color = f"C{i}"
         steps, vals = stack(runs, metric, from_step)
-        mean, half = vals.mean(0), ci95(vals)
+        if smooth > 1:   
+            vals = pd.DataFrame(vals.T).rolling(smooth, min_periods=1).mean().to_numpy().T
+        mean = vals.mean(0)
+        lo, hi = band(vals)
+        if "_rate" in metric:
+            lo, hi = np.clip(lo, 0, 1), np.clip(hi, 0, 1)
         ax.plot(steps, mean, color=color, label=f"{labels.get(exp, exp)} ({len(runs)} seeds)")
-        ax.fill_between(steps, mean - half, mean + half, color=color, alpha=0.2, linewidth=0)
+        ax.fill_between(steps, lo, hi, color=color, alpha=0.2, linewidth=0)
         if seed_lines:
             for v in vals:
                 ax.plot(steps, v, color=color, alpha=0.3, linewidth=0.6)
@@ -63,7 +74,7 @@ def final_table(data: dict[str, list[pd.DataFrame]], metrics: list[str],
                 row.append("-")
                 continue
             final = np.array([r[m].to_numpy()[-last:].mean() for r in runs])
-            fmt = ".2f" if m.endswith("_rate") else ".1f"    
+            fmt = ".2f" if "_rate" in m else ".1f"
             row.append(f"{final.mean():{fmt}} ± {float(ci95(final)):{fmt}}")
         minutes = np.array([r["time"].iloc[-1] / r["step"].iloc[-1] * 1e5 / 60 for r in runs])
         row.append(f"{minutes.mean():.0f}")
@@ -87,6 +98,7 @@ def main():
                         "of the untrained critic at the start)")
     p.add_argument("--table", action="store_true", help="print the final-performance table (markdown)")
     p.add_argument("--last", type=int, default=3, help="evaluations averaged for the table")
+    p.add_argument("--smooth", type=int, default=1, help="moving average over k evaluations")
     args = p.parse_args()
 
     experiments = args.experiments or sorted(
@@ -99,7 +111,7 @@ def main():
     fig, axes = plt.subplots(1, len(args.metrics), figsize=(4.5 * len(args.metrics), 3.2), squeeze=False)
     for ax, metric in zip(axes[0], args.metrics):
         plot_curves(ax, data, metric, labels, seed_lines=not args.no_seed_lines,
-                    from_step=args.from_step)
+                    from_step=args.from_step, smooth=args.smooth)
     axes[0][0].legend(fontsize=8)
     fig.suptitle(args.env, fontsize=10)
     fig.tight_layout()

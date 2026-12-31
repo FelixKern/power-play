@@ -14,12 +14,15 @@ def main():
     p.add_argument("--checkpoint", default="final", help="e.g. final or step50000")
     p.add_argument("--episodes", type=int, default=3)
     p.add_argument("--video", default=None, help="folder for mp4 files (needs moviepy) instead of a window")
+    p.add_argument("--opponent", choices=["weak", "strong"], default=None,
+                   help="play against this opponent instead of the training env's opponent")
     args = p.parse_args()
 
     with open(os.path.join(args.run, "config.json")) as f:
         cfg = json.load(f)["config"]
     agent_cls, config_cls = ALGOS[cfg["args"]["algo"]]
-    env = make_env(cfg["args"]["env"], render_mode="rgb_array" if args.video else "human")
+    env_name = f"Hockey-{args.opponent}" if args.opponent else cfg["args"]["env"]
+    env = make_env(env_name, render_mode="rgb_array" if args.video else "human")
     if args.video:
         env = gym.wrappers.RecordVideo(env, args.video, episode_trigger=lambda i: True,
                                        name_prefix=os.path.basename(os.path.normpath(args.run)))
