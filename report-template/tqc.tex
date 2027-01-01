@@ -2,7 +2,7 @@
 \label{sec:tqc}
 \subsection{Methods}
 
-\subsubsection{Soft Actor Critic (SAC)}
+The first approach to solve the challange is the off policy actor-critic algorithm Soft Actor-Critic (SAC)~\cite{HaarnojaAbbeelLevine2018:SAC,haarnoja2019soft}. In the following we will describe the SAC algorithm and its extension with Truncated Quantile Critics (TQC)~\cite{kuznetsov2020tqc} to solve the hockey env problem. 
 
 \subsubsection{Implementation Details}
 
@@ -15,3 +15,155 @@
 \subsubsection{2. Advanced Experiments}
 
 \subsubsection{Computational Ressources \& Total compute time}
+
+
+
+
+
+
+
+\section{SAC with TQC}
+\label{sec:tqc}
+\subsection{Methods}
+
+Our first approach is based on the off-policy actor-critic algorithm Soft Actor-Critic (SAC)~\cite{HaarnojaAbbeelLevine2018:SAC,haarnoja2019soft}. In the following, we first describe SAC and then its extension with Truncated Quantile Critics (TQC)~\cite{kuznetsov2020tqc}, followed by the changes we made to apply both to the hockey game.
+
+\subsubsection{Soft Actor-Critic}
+
+SAC learns a stochastic policy $\pi_\phi$ that maximizes not only the expected return but also its own entropy,
+\begin{equation}
+J(\pi)=\sum_t \mathbb{E}_{(s_t,a_t)\sim\rho_\pi}\big[r(s_t,a_t)+\alpha\,\mathcal{H}(\pi(\cdot\mid s_t))\big].
+\end{equation}
+The entropy term rewards the agent for keeping its actions random as long as this costs little return, which leads to broad exploration early in training and prevents the policy from collapsing to a single behavior too soon. The temperature $\alpha$ controls this trade-off. We implement the second version of SAC~\cite{haarnoja2019soft}, which learns two critics $Q_{\theta_1},Q_{\theta_2}$ and adjusts $\alpha$ automatically. Both critics are trained on transitions $(s,a,r,s')$ from a replay buffer $\mathcal{D}$ towards the soft Bellman target
+\begin{equation}
+y = r + \gamma\,(1-g)\Big(\min_{j=1,2} Q_{\bar\theta_j}(s',a') - \alpha\log\pi_\phi(a'\mid s')\Big),\qquad a'\sim\pi_\phi(\cdot\mid s'),
+\label{eq:sac_target}
+\end{equation}
+by minimizing $\mathbb{E}_\mathcal{D}[(Q_{\theta_j}(s,a)-y)^2]$, where $g=1$ only if the game ended with a goal. The target networks $Q_{\bar\theta_j}$ are slowly updated copies of the critics ($\bar\theta\leftarrow(1-\tau)\bar\theta+\tau\theta$), and taking the minimum of the two counteracts the overestimation that arises when the policy maximizes an imperfect critic.
+
+The actor outputs the mean and standard deviation of a Gaussian. An action is sampled as $a=\tanh(u)$ with $u=\mu_\phi(s)+\sigma_\phi(s)\odot\varepsilon$ and $\varepsilon\sim\mathcal{N}(0,I)$. This reparameterization makes the sample differentiable with respect to $\phi$, and the $\tanh$ maps it into the action range $[-1,1]^4$; its effect on the density is corrected in $\log\pi_\phi$. The actor and the temperature are updated by minimizing
+\begin{equation}
+J_\pi(\phi)=\mathbb{E}_{s,\varepsilon}\big[\alpha\log\pi_\phi(a\mid s)-\min_j Q_{\theta_j}(s,a)\big],\qquad
+J(\alpha)=\mathbb{E}_{s,a}\big[-\alpha\big(\log\pi_\phi(a\mid s)+\bar{\mathcal{H}}\big)\big].
+\label{eq:sac_actor}
+\end{equation}
+The temperature loss increases $\alpha$ whenever the entropy of the policy falls below the target $\bar{\mathcal{H}}=-|\mathcal{A}|=-4$ and decreases it otherwise, so the amount of exploration adapts during training without manual tuning. For evaluation, the agent acts deterministically with $a=\tanh(\mu_\phi(s))$.
+
+\subsubsection{Truncated Quantile Critics}
+
+The minimum over two critics in Eq.~\eqref{eq:sac_target} is a coarse correction: it cannot be tuned and often turns overestimation into underestimation. TQC~\cite{kuznetsov2020tqc} replaces the two scalar critics by $N$ distributional critics. Instead of a single value, critic $n$ predicts $M$ quantiles $\theta^1_{\psi_n}(s,a),\dots,\theta^M_{\psi_n}(s,a)$ of the return distribution, as in quantile regression~\cite{dabney2018qr}. To compute the target, the $NM$ quantiles predicted by the target critics for $(s',a')$ are pooled and sorted, $z_{(1)}\le\dots\le z_{(NM)}$, and the $dN$ largest are discarded. The remaining $kN$ values, $k=M-d$, form the target distribution
+\begin{equation}
+y_i = r+\gamma\,(1-g)\big(z_{(i)}(s',a')-\alpha\log\pi_\phi(a'\mid s')\big),\qquad i=1,\dots,kN.
+\end{equation}
+Each critic learns to match this distribution with the quantile Huber loss
+\begin{equation}
+J_Z(\psi_n)=\mathbb{E}_{\mathcal{D},\pi}\Big[\frac{1}{kNM}\sum_{m=1}^{M}\sum_{i=1}^{kN}\big|\tau_m-\mathbb{1}[y_i<\theta^m_{\psi_n}]\big|\,\mathcal{L}_\kappa\big(y_i-\theta^m_{\psi_n}(s,a)\big)\Big],
+\end{equation}
+where $\tau_m=\frac{2m-1}{2M}$ is the quantile level that output $m$ should predict and $\mathcal{L}_\kappa$ is the Huber loss with $\kappa=1$. The asymmetric weight penalizes a quantile more for being too low if it should be high and vice versa, so the outputs spread out over the distribution. The actor maximizes the mean over all $NM$ quantiles instead of the minimum in Eq.~\eqref{eq:sac_actor}; the temperature update is unchanged.
+
+Discarding the largest quantiles removes the part of the distribution that is most affected by overestimation, and the number $d$ of discarded quantiles per critic sets the strength of this correction continuously, from no truncation ($d=0$) to strongly pessimistic estimates. We use $N=5$, $M=25$ and $d=2$ as suggested by the authors. In our code, TQC is a subclass of the SAC agent that only replaces the critic, its loss and the value used by the actor, so all other components are identical.
+
+\subsubsection{Adapting the Hockey Environment}
+
+We wrap the game as a single-agent \texttt{gymnasium} environment in which the opponent receives its mirrored observation and acts inside the environment step. The original environment signals both a goal and the end of the 250-step time limit with the same \texttt{done} flag. Since the observation contains no time information, the time-out is not part of the state, so we treat it as a truncation and keep bootstrapping; only a goal ends the episode for the target ($g=1$)~\cite{pardo2018timelimits}. Unless stated otherwise, we use the reward of the environment unchanged. TODO: reward shaping, if used.
+
+\subsubsection{Exploiting Off-Policy Learning}
+
+Because SAC and TQC learn from a replay buffer, the training data does not have to come from the current policy. We use this in two ways. With \emph{opponent mixing}, the opponent is drawn at random from a pool (weak and strong) at the start of each episode, and all games are stored in the same buffer. With \emph{buffer prefilling}, the scripted strong and weak opponents play against each other before training starts, and we store each transition from both players' perspectives, using the mirrored observation and reward for the second player. This provides examples of puck handling and scoring that random exploration would rarely produce. TODO: self-play, if used.
+
+\subsubsection{Implementation Details}
+
+Actor and critics are MLPs with two hidden layers of 256 ReLU units. The TQC paper uses larger critics; we keep the same size for SAC and TQC so that they differ only in the critic objective. We train with Adam (learning rate $3\cdot10^{-4}$), batch size 256, $\gamma=0.99$, $\tau=0.005$, a buffer of $10^6$ transitions and one gradient step per environment step. All hyperparameters are listed in Appendix~\ref{app:sac_tqc_hparams}.
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+\section{Soft Actor-Critic with Truncated Quantile Critics}\label{sec:sac_tqc}
+
+\subsection{Methods}\label{subsec:sac_tqc_methods}
+
+\paragraph{Soft Actor-Critic.}
+SAC maximizes the return plus the entropy of the policy,
+\begin{equation}
+J(\pi)=\sum_t \mathbb{E}_{(s_t,a_t)\sim\rho_\pi}\big[r(s_t,a_t)+\alpha\,\mathcal{H}(\pi(\cdot\mid s_t))\big],
+\end{equation}
+where the temperature $\alpha$ sets the trade-off between reward and exploration~\cite{HaarnojaAbbeelLevine2018:SAC}. We implement the later version of the algorithm~\cite{haarnoja2019soft}, which drops the separate value network, uses two critics $Q_{\theta_1},Q_{\theta_2}$ with Polyak-averaged target copies $Q_{\bar\theta_j}$ ($\bar\theta\leftarrow(1-\tau)\bar\theta+\tau\theta$), and tunes $\alpha$ automatically. For a transition $(s,a,r,s')$ from the replay buffer $\mathcal{D}$ the critics regress onto the soft Bellman target
+\begin{equation}
+y = r + \gamma\,(1-g)\Big(\min_{j=1,2} Q_{\bar\theta_j}(s',a') - \alpha\log\pi_\phi(a'\mid s')\Big),\quad a'\sim\pi_\phi(\cdot\mid s'),
+\label{eq:sac_target}
+\end{equation}
+with loss $J_Q(\theta_j)=\mathbb{E}_{\mathcal{D}}\big[(Q_{\theta_j}(s,a)-y)^2\big]$. Here $g=1$ only if the game ended with a goal (see below).
+
+The actor outputs mean $\mu_\phi(s)$ and log standard deviation $\log\sigma_\phi(s)$ (clipped to $[-20,2]$ for numerical stability) of a Gaussian. Actions are sampled with the reparameterization $u=\mu_\phi(s)+\sigma_\phi(s)\odot\varepsilon$, $\varepsilon\sim\mathcal{N}(0,I)$, and squashed by $a=\tanh(u)$ into the action box. The squashing changes the density, so
+\begin{equation}
+\log\pi_\phi(a\mid s)=\log\mathcal{N}(u;\mu_\phi(s),\sigma_\phi(s))-\sum_{i=1}^{|\mathcal{A}|}\log\big(1-\tanh^2(u_i)\big),
+\end{equation}
+where we compute $\log(1-\tanh^2 u)=2(\log 2-u-\operatorname{softplus}(-2u))$ to avoid $\log 0$. Actor and temperature minimize
+\begin{equation}
+J_\pi(\phi)=\mathbb{E}_{s\sim\mathcal{D},\,\varepsilon}\big[\alpha\log\pi_\phi(a\mid s)-\min_j Q_{\theta_j}(s,a)\big],\qquad
+J(\alpha)=\mathbb{E}_{s\sim\mathcal{D},\,a\sim\pi_\phi}\big[-\alpha\big(\log\pi_\phi(a\mid s)+\bar{\mathcal{H}}\big)\big],
+\label{eq:sac_actor}
+\end{equation}
+with target entropy $\bar{\mathcal{H}}=-|\mathcal{A}|=-4$. We optimize $\log\alpha$ instead of $\alpha$ to keep it positive, starting from $\alpha=1$. During evaluation the agent acts deterministically with $a=\tanh(\mu_\phi(s))$.
+
+\paragraph{Truncated Quantile Critics.}
+The minimum in Eq.~\eqref{eq:sac_target} removes overestimation, but only in a coarse way: there is no knob between ``one critic'' and ``minimum of two'', and the minimum often underestimates. TQC~\cite{kuznetsov2020tqc} replaces the scalar critics by $N$ distributional critics. Critic $n$ represents the return distribution of $(s,a)$ by $M$ atoms, $Z_{\psi_n}(s,a)=\frac{1}{M}\sum_{m=1}^{M}\delta\big(\theta_{\psi_n}^m(s,a)\big)$, i.e.\ it predicts $M$ quantiles as in quantile regression~\cite{dabney2018qr}. To build the target, the $NM$ atoms of the target critics at $(s',a')$ are pooled and sorted, $z_{(1)}\le\dots\le z_{(NM)}$, and only the $kN$ smallest are kept, where $k=M-d$ (we drop the $dN$ largest atoms overall, $d$ per critic on average):
+\begin{equation}
+y_i = r+\gamma\,(1-g)\big(z_{(i)}(s',a')-\alpha\log\pi_\phi(a'\mid s')\big),\qquad i=1,\dots,kN.
+\end{equation}
+Every critic is trained on all target atoms with the quantile Huber loss
+\begin{equation}
+J_Z(\psi_n)=\mathbb{E}_{\mathcal{D},\pi}\Big[\frac{1}{kNM}\sum_{m=1}^{M}\sum_{i=1}^{kN}\rho^{\kappa}_{\tau_m}\big(y_i-\theta^m_{\psi_n}(s,a)\big)\Big],\quad
+\rho^{\kappa}_{\tau}(u)=\big|\tau-\mathbb{1}[u<0]\big|\,\mathcal{L}_\kappa(u),
+\end{equation}
+where $\tau_m=\frac{2m-1}{2M}$ are the quantile midpoints and $\mathcal{L}_\kappa$ is the Huber loss with $\kappa=1$. The actor uses the mean over all atoms, $J_\pi(\phi)=\mathbb{E}\big[\alpha\log\pi_\phi(a\mid s)-\frac{1}{NM}\sum_{n,m}\theta^m_{\psi_n}(s,a)\big]$, because the target is already truncated. The temperature update is the same as in SAC. The parameter $d$ moves the estimate continuously from optimistic ($d=0$) to pessimistic; we use $N=5$, $M=25$, $d=2$~\cite{kuznetsov2020tqc}. In the code, TQC is a subclass of our SAC agent that only replaces the critic network, the critic loss and the critic value used by the actor, so every other part of the two algorithms is identical.
+
+\paragraph{Implementation details.}
+All networks are MLPs with two hidden layers of 256 ReLU units. The TQC paper uses larger critics ($3\times512$); we keep $2\times256$ so that SAC and TQC differ only in the critic objective, and because training runs on CPUs. We use Adam with learning rate $3\cdot10^{-4}$, batch size 256, $\gamma=0.99$, $\tau=0.005$, a replay buffer of $10^6$ transitions, one gradient step per environment step, and uniformly random actions for the first 5000 steps. All hyperparameters are listed in Appendix~\ref{app:sac_tqc_hparams}.
+
+\paragraph{Adapting the environment.}
+We wrap \texttt{hockey-env} as a single-agent \texttt{gymnasium} environment: the wrapper queries the opponent with the mirrored observation and sends both actions to the game. The environment reports a goal and the end of the time limit in the same \texttt{done} flag. Since the observation contains no time, a draw by time-out is not a property of the state, so we treat it as truncation and keep bootstrapping, and only a goal sets $g=1$~\cite{pardo2018timelimits}. By default the reward is exactly the environment reward; the wrapper can additionally weight the unused proxy terms for touching the puck and for the puck direction. TODO: state whether reward shaping is used in the final runs.
+
+\paragraph{Exploiting off-policy learning.}
+SAC and TQC can learn from transitions that any policy produced. We use this in two ways. (i) \emph{Opponent mixing}: at the start of every episode the opponent is drawn uniformly from a pool (here weak and strong), and all games go into the same buffer. (ii) \emph{Buffer prefilling}: before training, the scripted strong and weak opponents play against each other, and we store every transition from both perspectives, using the mirrored observation and reward for the second player. This gives the agent many examples of puck handling and goals that random exploration rarely produces. TODO: self-play / opponent pool with frozen copies of the own agent, if used.
+
+\paragraph{Evaluation.}
+Every 20\,000 steps we play 100 deterministic games against the weak and the strong opponent and report win, draw and loss rates, with the same start states in every evaluation. Curves show the mean over seeds with a 95\% $t$-interval. To check that truncation actually changes the value estimate, we measure the bias $Q(s,a)-G(s,a)$ between the critic and the discounted Monte Carlo (soft) return on states visited by the current policy, normalized by $\max(|G|,10)$, following REDQ~\cite{chen2021redq}.

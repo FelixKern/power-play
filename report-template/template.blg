@@ -6,9 +6,12 @@ Database file #1: main.bib
 Warning--I didn't find a database entry for "HaarnojaAbbeelLevine2018:SAC"
 Warning--I didn't find a database entry for "haarnoja2019soft"
 Warning--I didn't find a database entry for "kuznetsov2020tqc"
+Warning--I didn't find a database entry for "dabney2018qr"
+Warning--I didn't find a database entry for "pardo2018timelimits"
+Warning--I didn't find a database entry for "chen2021redq"
 You've used 1 entry,
             2118 wiz_defined-function locations,
-            506 strings with 3953 characters,
+            509 strings with 3996 characters,
 and the built_in function-call counts, 233 in all, are:
 = -- 21
 > -- 7
@@ -47,4 +50,4 @@ warning$ -- 0
 while$ -- 2
 width$ -- 2
 write$ -- 13
-(There were 3 warnings)
+(There were 6 warnings)
