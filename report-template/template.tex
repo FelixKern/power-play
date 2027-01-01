@@ -10,13 +10,13 @@
 \usepackage{amsmath}       % blackboard math symbols
 \usepackage{amssymb}
 \usepackage{enumitem}
-
 \usepackage{lipsum}
 
 \usepackage{geometry}
 \geometry{left=2.8cm,right=2.8cm,top=2.6cm,bottom=2.6cm}
 \usepackage{fancyhdr}
 \pagestyle{fancy}
+\usepackage{dsfont}
 \usepackage{hyperref}% should be the last package you include
 
 \newcommand{\theteam}{}
@@ -40,7 +40,7 @@
 
 The final project of the Reinforcement Learning course at the University of Tübingen (winter term 2026/27) is to implement and train agents for \texttt{hockey-env}~\cite{hockeyenv} that reliably win against opponents with a wide range of strategies. In this two-player air hockey game, the value of a state depends strongly on the behavior of the opponent, which is unknown to the agent and hard to predict. This increases the aleatoric uncertainty of the task, i.e.\ the variability of outcomes that can be reduced neither by a better model nor by more data, and makes it the central challenge in building robust agents. To address this challenge, we decided to implement the following two algorithms:
 \begin{itemize}   
-    \item \textbf{Felix Kern}: Soft Actor-Critic (SAC)~\cite{HaarnojaAbbeelLevine2018:SAC,haarnoja2019soft}, extended with Truncated Quantile Critics (TQC)~\cite{kuznetsov2020tqc}
+    \item \textbf{Felix Kern}: Soft Actor-Critic (SAC)~\cite{HaarnojaAbbeelLevine2018:SAC, SAC}, extended with Truncated Quantile Critics (TQC)~\cite{kuznetsov2020tqc}
     \item \textbf{Johannes Ritzenhoff}: TODO.
 \end{itemize}
 
@@ -48,7 +48,7 @@ The final project of the Reinforcement Learning course at the University of Tüb
 We chose SAC with TQC for three reasons:
 \begin{itemize}[noitemsep, topsep=2pt]
     \item \textbf{\emph{Distributional critic:}} TQC predicts the full return distribution instead of its mean, so it can capture the spread of outcomes across opponents.
-    \item \textbf{\emph{Overestimation control:}} Truncating the largest quantiles (Section~\ref{sec:tqc}) reduces the overestimation bias.
+    \item \textbf{\emph{Overestimation control:}} Truncating the largest quantiles (see Section~\ref{sec:tqc}, TQC) reduces the overestimation bias.
     \item \textbf{\emph{Off-policy learning:}} Since SAC learns from a replay buffer, it can train on games against several opponents at once and on demonstration games between the scripted opponents.
 \end{itemize}
 
